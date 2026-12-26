@@ -8,6 +8,23 @@ This guide walks through a rolling upgrade of a kubeadm-managed Kubernetes clust
 
 Key terms: kubeadm upgrade, control-plane upgrade, kubelet upgrade, rolling upgrade, drain/cordon.
 
+## Package repository note (pkgs.k8s.io)
+
+The `-00` package versions and `apt.kubernetes.io/kubernetes-xenial` repository shown in this historical lab transcript come from the retired Google-hosted repo, which now returns `404 Not Found`. On current systems, configure the `pkgs.k8s.io` repo for the target minor series on every node before upgrading, and use the exact `-1.1`/`-2.1` version suffix reported by `apt-cache madison kubeadm`:
+
+```bash theme={null}
+sudo apt-get install -y apt-transport-https ca-certificates curl gpg
+sudo mkdir -p -m 755 /etc/apt/keyrings
+curl -fsSL https://pkgs.k8s.io/core:/stable:/v1.38/deb/Release.key \
+  | sudo gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+echo 'deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v1.38/deb/ /' \
+  | sudo tee /etc/apt/sources.list.d/kubernetes.list
+sudo apt-get update
+sudo apt-cache madison kubeadm
+```
+
+The example above uses the current stable series (`v1.38`); replace it with your target minor series when upgrading to a different release, and see [Demo Cluster Upgrade](06-demo-cluster-upgrade.md) for the complete `pkgs.k8s.io` upgrade walkthrough.
+
 ## Inspect the cluster
 
 Start by creating a short alias for `kubectl` and inspect nodes, node taints, and running workloads.

@@ -127,6 +127,8 @@ Back up your cluster state (etcd backup) and read the release notes for each min
 
 Example: upgrading the control plane from 1.11 → 1.12
 
+> Repository note: the `=1.12.0-00` package strings below are from the retired `apt.kubernetes.io` / `kubernetes-xenial` repo (now `404 Not Found`). On current systems use `pkgs.k8s.io` with the target minor-series `Release.key` (for example `https://pkgs.k8s.io/core:/stable:/v1.38/deb/Release.key`), the `deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v1.38/deb/ /` source, and the exact version from `apt-cache madison kubeadm` (such as `1.38.0-1.1`). See [Demo Cluster Upgrade](06-demo-cluster-upgrade.md).
+
 1. Update `kubeadm` on the host used to perform the upgrade (usually a control-plane host):
 
 ```bash theme={null}

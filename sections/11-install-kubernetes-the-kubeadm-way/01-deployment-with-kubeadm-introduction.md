@@ -19,7 +19,7 @@ Below is a concise sequence of actions typically performed to create a multi-nod
 3. Install and configure a container runtime on every host. This guide uses containerd as an example.
 4. Install kubeadm and kubelet on each host. Install kubectl on the control-plane node or an administrator workstation.
 5. Initialize the control-plane using `kubeadm init`. This creates static pod manifests for control-plane components and etcd, generates certificates, and produces a `kubeadm join` command for workers.
-6. Install a pod network add-on (for example, Calico, Flannel, or Weave Net).
+6. Install a pod network add-on (for example, Calico — supports NetworkPolicies and Ingress controllers).
 7. Join each worker node using the `kubeadm join` command produced during initialization.
 
 Why kubeadm is useful
@@ -77,9 +77,9 @@ Visual summary
 
 ![A slide-style diagram titled "Steps" showing a Kubernetes cluster setup across three columns (Master, Worker Node 1, Worker Node 2) with stacked components like containerd and kubeadm, an "Initialize" step, and a horizontal "POD Network" bar. Numbered steps 1–5 are listed down the left side.](https://mintcdn.com/kodekloud-c4ac6d9a/0v7s6RCSVXZEBeeP/images/Certified-Kubernetes-Administrator-CKA/Install-Kubernetes-the-kubeadm-way/Deployment-With-kubeadm-Introduction/kubernetes-cluster-master-worker-initialize.jpg?fit=max\&auto=format\&n=0v7s6RCSVXZEBeeP\&q=85\&s=bf0cdec3754e086bf0bd24c3c72b4e57)
 
-Before joining worker nodes, ensure the pod network provider is installed and configured per the provider’s documentation (for example, Calico, Flannel, or Weave Net). Once the pod network is active and workers have joined, you can deploy applications to the cluster.
+Before joining worker nodes, ensure the pod network provider is installed and configured per the provider’s documentation (for example, Calico). Once the pod network is active and workers have joined, you can deploy applications and an Ingress controller; see [Install a CNI Network Add-on with Ingress Support After kubeadm Init](05-install-cni-and-ingress-after-kubeadm-init.md).
 
-Before using kubeadm, ensure node prerequisites are met: disable swap, enable required sysctl settings for bridged traffic, and open any required ports between nodes. Consult your distribution and the pod-network provider for exact requirements.
+Before using kubeadm, ensure node prerequisites are met: disable swap, load the `overlay` and `br_netfilter` kernel modules (`/etc/modules-load.d/k8s.conf` + `modprobe`), enable IPv4 IP forwarding (`net.ipv4.ip_forward = 1`) and bridged traffic sysctls (`/etc/sysctl.d/k8s.conf` + `sysctl --system`), confirm `cat /proc/sys/net/ipv4/ip_forward` returns `1`, and open any required ports between nodes. Consult your distribution and the pod-network provider for exact requirements; see [Demo Deployment With Kubeadm](03-demo-deployment-with-kubeadm.md) for the full prerequisite commands and fixes.
 
 Summary table
 
@@ -89,7 +89,7 @@ Summary table
 | Install container runtime | Provide container runtime for kubelet | `containerd` is a common choice; see `containerd.io` |
 | Install kubeadm & kubelet | Required for bootstrapping and node services | `kubeadm`, `kubelet`, `kubectl` packages |
 | Initialize control-plane | Create control-plane static pods, TLS, and kubeconfigs | `sudo kubeadm init --pod-network-cidr=192.168.0.0/16` |
-| Install pod network | Enables pod-to-pod networking across nodes | Install Calico, Flannel, or Weave Net per vendor docs |
+| Install pod network | Enables pod-to-pod networking, NetworkPolicies and Ingress traffic | Install Calico per vendor docs |
 | Join workers | Add worker nodes to the cluster | Use the `kubeadm join` command printed by `kubeadm init` |
 
 References and further reading
@@ -100,7 +100,7 @@ References and further reading
 * kubelet: [https://kubernetes.io/docs/reference/command-line-tools-reference/kubelet/](https://kubernetes.io/docs/reference/command-line-tools-reference/kubelet/)
 * containerd: [https://containerd.io/](https://containerd.io/)
 * Calico: [https://projectcalico.org/](https://projectcalico.org/)
-* Flannel: [https://github.com/flannel-io/flannel](https://github.com/flannel-io/flannel)
+* Calico: [https://docs.tigera.io/calico/latest/getting-started/kubernetes/quickstart](https://docs.tigera.io/calico/latest/getting-started/kubernetes/quickstart)
 * Weave Net: [https://github.com/weaveworks/weave](https://github.com/weaveworks/weave)
 
 A step-by-step demonstration follows that shows how to set up Kubernetes using the kubeadm tool.
