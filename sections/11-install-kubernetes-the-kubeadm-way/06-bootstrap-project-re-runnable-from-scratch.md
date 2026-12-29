@@ -65,7 +65,7 @@ For a cloud cluster, `INGRESS_MODE=cloud` applies the `provider/cloud/deploy.yam
 
 1. `prereqs` — disable swap persistently, load `overlay`/`br_netfilter` via `/etc/modules-load.d/k8s.conf`, write `/etc/sysctl.d/k8s.conf`, apply IPv4 forwarding fixes and verify `/proc/sys/net/ipv4/ip_forward = 1`, install containerd with `SystemdCgroup = true`, configure `pkgs.k8s.io` and install/pin `kubelet`, `kubeadm`, `kubectl`.
 2. `init` — run `kubeadm init --apiserver-advertise-address ... --pod-network-cidr ...` and set up kubeconfig; prints the worker join command.
-3. `cni` — apply `operator-crds.yaml` with server-side apply and wait for the CRDs to become established (Calico v3.33+ no longer bundles CRDs in `tigera-operator.yaml`; server-side apply is required because large CRDs exceed `kubectl apply`'s 256 KB annotation limit), then apply `tigera-operator.yaml`, wait for the `tigera-operator` rollout, apply `custom-resources.yaml` (with `cidr` patched to `$POD_CIDR` when different from the default), and wait for `calico-node` to become ready.
+3. `cni` — install CRDs (`operator-crds.yaml`), the Tigera operator (`tigera-operator.yaml`), and `calico.yaml` (the `calico-node` DaemonSet and `calico-kube-controllers` Deployment in `kube-system`). No `Installation` CR or `custom-resources.yaml` is created, so the operator stays idle and does not deploy Typha, APIServer, Goldmane, Whisker, or a second `calico-node`. `cni` fails fast if an `Installation` CR already exists (delete it first). `CALICO_IPV4POOL_CIDR` is set explicitly to `$POD_CIDR`, and the script waits for CRDs, the `tigera-operator` rollout, and the `calico-node` / `calico-kube-controllers` rollouts.
 4. `ingress` — apply the `ingress-nginx` deploy manifest for `baremetal` (NodePort) or `cloud` (LoadBalancer) and wait for the controller rollout.
 5. `verify` — print IP forwarding, nodes, all pods, Calico IPPool and Ingress Service.
 
@@ -90,7 +90,7 @@ Then confirm `calico-node-*` appears on each worker and every node is `Ready`: `
 | containerd | Generates `config.toml` with `SystemdCgroup = true` | Leaves existing CRI-enabled config untouched; fixes `SystemdCgroup = false` if present |
 | APT repo / packages | Removes legacy keyring, installs pinned packages and holds them | Re-applies the pinned repo/packages; no duplicate sources |
 | `kubeadm init` | Initializes control-plane and writes `/etc/kubernetes/admin.conf` | Skipped when `/etc/kubernetes/admin.conf` exists |
-| Calico / ingress-nginx | Creates operator, IPPool, controller Service | `kubectl apply` updates declaratively; rollout status waits for readiness |
+| Calico / ingress-nginx | Creates Calico/operator CRDs, Tigera operator, `calico-node`, `calico-kube-controllers` (`kube-system`), ingress-nginx | `kubectl apply` updates declaratively; rollout status waits for readiness |
 
 Because versions are pinned in environment variables, upgrading means changing `K8S_MINOR`/`K8S_VERSION` (and add-on versions), committing the change, and re-running `all` on each node — or following the rolling upgrade notes in `sections/06-cluster-maintenance/`.
 
@@ -108,7 +108,7 @@ sudo ./scripts/bootstrap-kubeadm.sh all
 ```bash theme={null}
 cat /proc/sys/net/ipv4/ip_forward                      # 1
 kubectl get nodes -o wide                              # all Ready
-kubectl get pods -A                                    # calico-system, kube-system, ingress-nginx Running
+kubectl get pods -A                                    # kube-system (calico-node, calico-kube-controllers), ingress-nginx Running
 kubectl get ippools.crd.projectcalico.org              # CIDR matches POD_CIDR
 kubectl -n ingress-nginx get svc ingress-nginx-controller
 ```
@@ -136,8 +136,8 @@ Tag known-good bootstrap releases (for example `git tag v1.38.0 && git push orig
 | - | - |
 | `apt-get update` 404 on `apt.kubernetes.io` | Switch to `pkgs.k8s.io` (the script removes the legacy repo/keyring automatically). |
 | `/proc/sys/net/ipv4/ip_forward` is `0` | The script loads `br_netfilter`, comments out conflicting `/etc/sysctl.conf` entries, writes `99-kubernetes-cri.conf`, and fails loudly if still not `1`. |
-| `calico-node` not Ready / pods `ContainerCreating` | Verify IPPool CIDR equals `--pod-network-cidr` and `ip_forward = 1` on every node. |
-| `no matches for kind "Installation" in version "operator.tigera.io/v1"` or `crd "installations.operator.tigera.io" not found` | CRDs are not installed yet (`tigera-operator.yaml` in Calico v3.33+ does not include them). `cni` applies `operator-crds.yaml` via `kubectl apply --server-side --force-conflicts` first; also check `kubectl -n tigera-operator get pods` for image pull errors. |
+| `calico-node` not Ready / pods `ContainerCreating` | Verify IPPool CIDR (`kubectl get ippools.crd.projectcalico.org`) equals `POD_CIDR` / `--pod-network-cidr` and `ip_forward = 1` on every node. Check `kubectl -n kube-system describe pod -l k8s-app=calico-node`. |
+| `An operator Installation CR exists and conflicts with calico.yaml` | `calico.yaml` runs `calico-node` in `kube-system`, which conflicts with an operator-managed `Installation` in `calico-system`. Delete `APIServer`/`Goldmane`/`Whisker` CRs and then `installation.operator.tigera.io default` (while the operator is running so it removes finalizers), then re-run `cni`. |
 | `EXTERNAL-IP` stuck `<pending>` | Install the Cloud Controller Manager with `--cloud-provider=external` and provider IAM permissions. |
 | NodePort works inside VPC but not from the internet | Use the LB's public IP/DNS (not a private `172.31.x.x` IP) and allow TCP 80/443 on the security group. |
 

@@ -152,25 +152,35 @@ init_control_plane() {
 
 install_cni() {
   [[ -f "$KUBECONFIG" ]] || fail "No kubeconfig at $KUBECONFIG; run 'init' first"
-  log "Installing Calico $CALICO_VERSION"
-  kubectl apply --server-side --force-conflicts -f "https://raw.githubusercontent.com/projectcalico/calico/${CALICO_VERSION}/manifests/operator-crds.yaml"
+  local base_url="https://raw.githubusercontent.com/projectcalico/calico/${CALICO_VERSION}/manifests"
+  log "Installing Calico CRDs ($CALICO_VERSION)"
+  kubectl apply --server-side --force-conflicts -f "$base_url/operator-crds.yaml"
   kubectl wait --for=condition=Established \
     crd/installations.operator.tigera.io \
-    crd/apiservers.operator.tigera.io \
-    crd/goldmanes.operator.tigera.io \
-    crd/whiskers.operator.tigera.io \
+    crd/ippools.crd.projectcalico.org \
+    crd/felixconfigurations.crd.projectcalico.org \
     --timeout=120s
 
-  kubectl apply -f "https://raw.githubusercontent.com/projectcalico/calico/${CALICO_VERSION}/manifests/tigera-operator.yaml"
+  if [[ -n "$(kubectl get installations.operator.tigera.io -o name 2>/dev/null)" ]]; then
+    fail "An operator Installation CR exists and conflicts with calico.yaml; delete it first: kubectl delete installations.operator.tigera.io --all"
+  fi
+
+  log "Installing Tigera operator (stays idle without an Installation CR)"
+  kubectl apply -f "$base_url/tigera-operator.yaml"
   kubectl -n tigera-operator rollout status deploy/tigera-operator --timeout=300s
 
-  local cr_file="${TMPDIR:-/tmp}/calico-custom-resources.yaml"
-  curl -fsSL "https://raw.githubusercontent.com/projectcalico/calico/${CALICO_VERSION}/manifests/custom-resources.yaml" -o "$cr_file"
-  if [[ "$POD_CIDR" != "192.168.0.0/16" ]]; then
-    sed -i.bak "s|cidr: 192.168.0.0/16|cidr: ${POD_CIDR}|" "$cr_file"
-  fi
-  kubectl apply -f "$cr_file"
-  kubectl -n calico-system rollout status ds/calico-node --timeout=300s
+  log "Installing minimal Calico $CALICO_VERSION via calico.yaml (calico-node + calico-kube-controllers in kube-system)"
+  local manifest_file="${TMPDIR:-/tmp}/calico-${CALICO_VERSION}.yaml"
+  curl -fsSL "$base_url/calico.yaml" -o "$manifest_file"
+
+  sed -i.bak \
+    -e "s|^[[:space:]]*# - name: CALICO_IPV4POOL_CIDR|            - name: CALICO_IPV4POOL_CIDR|" \
+    -e "s|^[[:space:]]*#.*value: \"192.168.0.0/16\"|              value: \"${POD_CIDR}\"|" \
+    "$manifest_file"
+
+  kubectl apply --server-side --force-conflicts -f "$manifest_file"
+  kubectl -n kube-system rollout status ds/calico-node --timeout=300s
+  kubectl -n kube-system rollout status deploy/calico-kube-controllers --timeout=300s
   kubectl get ippools.crd.projectcalico.org
 }
 
