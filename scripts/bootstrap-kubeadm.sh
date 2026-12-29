@@ -184,12 +184,22 @@ install_cni() {
   kubectl get ippools.crd.projectcalico.org
 }
 
+allow_control_plane_scheduling() {
+  local cp_node
+  cp_node="$(kubectl get nodes -l node-role.kubernetes.io/control-plane -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
+  [[ -n "$cp_node" ]] || cp_node="$(hostname)"
+  log "Removing NoSchedule taint on $cp_node so lab workloads (including ingress-nginx) can schedule"
+  kubectl taint nodes "$cp_node" node-role.kubernetes.io/control-plane:NoSchedule- 2>/dev/null || true
+  kubectl taint nodes "$cp_node" node-role.kubernetes.io/master:NoSchedule- 2>/dev/null || true
+}
+
 install_ingress() {
   [[ -f "$KUBECONFIG" ]] || fail "No kubeconfig at $KUBECONFIG; run 'init' first"
   case "$INGRESS_MODE" in
     baremetal|cloud) ;;
     *) fail "INGRESS_MODE must be baremetal or cloud" ;;
   esac
+  allow_control_plane_scheduling
   log "Installing ingress-nginx ($INGRESS_VERSION, $INGRESS_MODE)"
   kubectl apply -f "https://raw.githubusercontent.com/kubernetes/ingress-nginx/${INGRESS_VERSION}/deploy/static/provider/${INGRESS_MODE}/deploy.yaml"
   kubectl -n ingress-nginx rollout status deploy/ingress-nginx-controller --timeout=300s
