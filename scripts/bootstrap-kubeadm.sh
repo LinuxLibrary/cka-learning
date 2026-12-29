@@ -153,7 +153,16 @@ init_control_plane() {
 install_cni() {
   [[ -f "$KUBECONFIG" ]] || fail "No kubeconfig at $KUBECONFIG; run 'init' first"
   log "Installing Calico $CALICO_VERSION"
+  kubectl apply --server-side --force-conflicts -f "https://raw.githubusercontent.com/projectcalico/calico/${CALICO_VERSION}/manifests/operator-crds.yaml"
+  kubectl wait --for=condition=Established \
+    crd/installations.operator.tigera.io \
+    crd/apiservers.operator.tigera.io \
+    crd/goldmanes.operator.tigera.io \
+    crd/whiskers.operator.tigera.io \
+    --timeout=120s
+
   kubectl apply -f "https://raw.githubusercontent.com/projectcalico/calico/${CALICO_VERSION}/manifests/tigera-operator.yaml"
+  kubectl -n tigera-operator rollout status deploy/tigera-operator --timeout=300s
 
   local cr_file="${TMPDIR:-/tmp}/calico-custom-resources.yaml"
   curl -fsSL "https://raw.githubusercontent.com/projectcalico/calico/${CALICO_VERSION}/manifests/custom-resources.yaml" -o "$cr_file"
